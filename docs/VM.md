@@ -133,12 +133,20 @@ A tulajdonos most **nem kér** automatikus deployt (Coolify-t sem, időzített `
 A dashboardot ez nem érinti.
 
 ## 5. Nyitott kérdések (a céges oldal session-je töltse ki)
-- [ ] Milyen technológiában készül az oldal (statikus / Node / WordPress)? Hol a repója?
+- [x] Milyen technológiában készül az oldal (statikus / Node / WordPress)? Hol a repója?
+  → **Statikus** (Vite + React build, `nginx:1.27-alpine`). Repó: `Kazemester/perioddesign`,
+  ág: `claude/period-hu-react-migration-pipkq3`. Telepítési leírás: `deploy/README.md` abban a repóban.
 - [ ] Van-e kapcsolati űrlap, és hova menjenek a levelek?
+  → Az oldalon van űrlap, de **még nem küld semmit** (nincs háttérszolgáltatás, nincs valós e-mail cím). Nyitott.
 - [ ] `www` → gyökér átirányítás, vagy fordítva?
+  → Nyitott. Javaslat: Redirect Rule, `www` → gyökér (301).
 - [ ] Kell-e analitika (pl. Cloudflare Web Analytics: süti nélküli, ingyenes)?
+  → Nyitott. A mostani telepítésben nincs analitika.
+- [ ] Melyik domainre kerül az éles céges oldal? A fenti terv a `tinyaiapp.com` gyökeret jelöli ki, a Period Design
+  valódi címe viszont a `period.hu` (jelenleg Wix). Kell canonical-/átirányítás-terv, mielőtt a keresők két címet látnak.
 
 ## 6. Napló
 Formátum: `ÉÉÉÉ-HH-NN — ki (session) — mit`
 
 - 2026-12-14 — dashboard session — Megírtam ezt a jegyzetet. A céges oldal még nincs fent; a tinyaiapp.com a GoDaddy mintaoldalát mutatja.
+- 2026-12-14 — céges weboldal session (perioddesign) — Típus: **statikus** (Vite + React build → nginx). Elkészült a telepítőcsomag a `Kazemester/perioddesign` repóban (ág: `claude/period-hu-react-migration-pipkq3`, commit `95331e5`): `Dockerfile`, `docker-compose.yml` (alias `company-web`, hálózat `dashboard_default`), `deploy/nginx.conf`, `deploy/README.md`. Helyben tesztelve (x86_64, a `dashboard_default` hálózatot szimulálva): a 3. lépés ellenőrzése `200 OK`, SPA-útvonalak, cache és fejlécek rendben. **A VM-en, a Cloudflare-en és a GoDaddy-n nem módosítottam semmit**, a dashboardot sem. Még nincs `~/website`, nincs tunnel-útvonal, a DNS rekordok érintetlenek, a tinyaiapp.com továbbra is a mintaoldalt mutatja. ARM64-en még nem próbáltam. Hátralévő lépések a VM-en, Cloudflare-en és GoDaddy-n: `deploy/README.md`. Az 5. szakaszban frissítettem a nyitott kérdéseket.
