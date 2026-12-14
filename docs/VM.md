@@ -54,7 +54,13 @@ Ezek törölnék a dashboard adatbázisát.
   beállítása szerint **HTTP `app:3000`**. Előtte **Cloudflare Access** áll: csak a tulajdonos léphet be,
   e-mailben kapott egyszeri kóddal.
 - `tinyaiapp.com` és `www.tinyaiapp.com`: jelenleg egy **GoDaddy Airo „Launching Soon” mintaoldal**.
-  A domain Cloudflare-re költözésekor átkerültek a GoDaddy-s A/CNAME rekordok. **Ide jöhet a céges oldal.**
+  A domain Cloudflare-re költözésekor átkerültek a GoDaddy-s A/CNAME rekordok. A céges oldal **nem ide** kerül
+  (lásd lent: `period.hu`). Hogy mi legyen a `tinyaiapp.com` gyökerével, az külön, nyitott döntés (5. szakasz).
+- **`period.hu`** (a céges oldal éles címe, a Period Design weboldala): a regisztrátor a **silicium.eu**, a DNS-t
+  jelenleg a **Wix** kezeli (`ns0.wixdns.net`, `ns1.wixdns.net`), a levelezés a **Sigmanetnél** van
+  (MX: `mail.sigmanet.hu`), a mostani oldal a Wixen fut. DNSSEC nincs. A tunnelhez a DNS-t a Cloudflare-hez kell vinni,
+  a levelezési rekordokat közben pontosan át kell másolni. A teljes terv a `Kazemester/perioddesign` repóban:
+  `deploy/period-hu-dns.md`. **Még nincs végrehajtva.**
 - Ingyenes Cloudflare csomag: van HTTPS, CDN cache, Redirect Rules és Cache Rules.
 
 ## 4. Terv: a céges weboldal a dashboard mellé
@@ -62,10 +68,15 @@ Ezek törölnék a dashboard adatbázisát.
 ### Elv
 - Külön repó és külön mappa a VM-en (`~/website`), saját `docker-compose.yml`-lel.
   **Ne a dashboard compose-ába kerüljön**, hogy egymástól függetlenül lehessen frissíteni és leállítani.
-- A weboldal konténere **rácsatlakozik a `dashboard_default` hálózatra**. Így a már futó `cloudflared`
-  eléri név szerint, és **nem kell második tunnel, sem nyitott port**.
-- A nyilvános oldal elé **nem kell Access**: az Access alkalmazás csak a `dash.` aldomainre szól.
-  Ezt ellenőrizni kell, hogy a gyökérdomainre ne legyen véletlenül wildcard Access szabály.
+- **Jelenleg** (a perioddesign repóban lévő csomag): a weboldal konténere **rácsatlakozik a `dashboard_default` hálózatra**,
+  így a már futó `cloudflared` eléri név szerint, és **nincs nyitott port**.
+  Hátránya, hogy a céges oldal a dashboard tunnelétől függ (ha a dashboard stack leáll, az oldal is elérhetetlen),
+  és a konténer a dashboard `db`-jével közös hálózaton van.
+- **Javaslat, még nincs bevezetve:** külön tunnel a céges oldalnak (saját `cloudflared` szolgáltatás a `~/website`
+  compose-ában, a token a `~/website/.env`-ben). Ekkor a két rendszernek nincs közös hálózata és életciklusa,
+  és a `dashboard_default` hálózatra nincs szükség. Döntés: nyitott (5. szakasz).
+- Az **éles oldal elé** (`period.hu`) **nem kell Access**, a **próba-aldomain elé viszont igen**. Ellenőrizni kell,
+  hogy az Access alkalmazások csak a `dash.` és a próba-aldomainre szólnak, wildcard szabály nélkül.
 
 ### A weboldal típusa szerint
 Válaszd ki, és írd be a Naplóba, melyik lett:
@@ -106,22 +117,28 @@ buildeljen, majd nginx szolgálja ki az eredményt. Node appnál a belső port p
 
 Az alias legyen egyedi (`company-web`), mert a `dashboard_default` hálózaton már van `app` és `db` nevű szolgáltatás.
 
+A tényleges, helyben kipróbált csomag (`Dockerfile`, `docker-compose.yml`, `deploy/nginx.conf`, `deploy/README.md`)
+a `Kazemester/perioddesign` repóban van, a fenti minta ennek az egyszerűsített változata.
+
 ### Lépések
 1. **Repó:** a céges oldal kódja saját GitHub repóban. A VM-en: `git clone … ~/website`.
 2. **Indítás:** `cd ~/website && docker compose up -d --build` (a dashboardnak már futnia kell,
    különben a `dashboard_default` hálózat nem létezik).
 3. **Ellenőrzés a VM-en:**
    `docker run --rm --network dashboard_default curlimages/curl -sI http://company-web` → `200 OK`.
-4. **Régi DNS rekordok törlése:** Cloudflare → tinyaiapp.com → **DNS**: töröld a `tinyaiapp.com` (@) és
-   a `www` GoDaddy-s A/CNAME rekordjait. A tunnel csak akkor tudja létrehozni a saját CNAME-jét,
-   ha nincs ütköző rekord. Az MX/TXT (e-mail) rekordokhoz **ne nyúlj**.
-5. **Tunnel útvonalak:** Zero Trust → Networks → Tunnels → a meglévő tunnel → Public hostname / Published
-   application routes → **Add**:
-   - (üres subdomain) `tinyaiapp.com` → HTTP → `company-web:80`
-   - `www` . `tinyaiapp.com` → HTTP → `company-web:80`, vagy inkább egy Redirect Rule: `www` → gyökér (301).
-6. **GoDaddy oldalon:** a GoDaddy fiókban a Websites / Airo oldal kikapcsolása (fizetős próbát ne hagyjunk futni).
-7. **Ellenőrzés kívülről:** `https://tinyaiapp.com` belépés nélkül betölt, a `https://dash.tinyaiapp.com`
-   pedig továbbra is az Access belépést kéri.
+4. **Próba-aldomain (előbb ez, éles átállás nélkül):** Zero Trust → Networks → Tunnels → a tunnel → Published
+   application routes → **Add**: pl. `period-teszt.tinyaiapp.com` → HTTP → `company-web:80`. A `tinyaiapp.com` zóna már
+   a Cloudflare-nél van, így a CNAME automatikusan létrejön, törölnivaló rekord nincs. **Cloudflare Access alkalmazás**
+   is kell erre a hosztnévre (csak a tulajdonos léphet be), hogy a keresők ne lássák. Itt nézzük át az oldalt.
+5. **`period.hu` DNS a Cloudflare-hez** (A lépés a `period-hu-dns.md`-ben): zóna hozzáadása, a rekordok pontos átmásolása
+   (levelezés: MX, SPF, DKIM stb., "DNS only"), névszerverváltás a silicium.eu panelén. Az oldal és a levelezés közben
+   változatlan marad (a Wix-es A/CNAME rekordok átmenetileg megmaradnak).
+6. **Éles átállás** (C lépés a `period-hu-dns.md`-ben), csak az SEO-előfeltételek teljesülése után: a Cloudflare-ben a
+   `period.hu` és a `www.period.hu` rekord cseréje a tunnelre, útvonalak: `period.hu` → `company-web:80`, a `www` pedig
+   Redirect Rule-lal (301) a gyökérre. A levelezési rekordokhoz **nem nyúlunk**.
+7. **Ellenőrzés kívülről:** `https://period.hu` belépés nélkül betölt, a próba-aldomain és a `https://dash.tinyaiapp.com`
+   pedig továbbra is az Access belépést kéri. Levél küldése és fogadása is próbaképp.
+   (A `tinyaiapp.com` gyökér GoDaddy Airo mintaoldalának kikapcsolása külön teendő, attól függ, mi lesz a gyökérrel.)
 8. **Cache (nem kötelező):** Cloudflare Cache Rule a statikus fájlokra, pl. `*.css|*.js|képek`, Edge TTL 1 nap.
 
 ### Frissítés
@@ -129,8 +146,10 @@ Kézzel, ugyanúgy, mint a dashboardnál: `cd ~/website && git pull && docker co
 A tulajdonos most **nem kér** automatikus deployt (Coolify-t sem, időzített `git pull`-t sem).
 
 ### Visszaállás, ha baj van
-`cd ~/website && docker compose down` (volume törlés nélkül). Ezután töröld a tunnel két új útvonalát.
-A dashboardot ez nem érinti.
+`cd ~/website && docker compose down` (volume törlés nélkül). Ezután töröld a tunnel új útvonalait
+(a próba-aldomainét, és ha már megtörtént az éles átállás, a `period.hu`-ét és a `www.period.hu`-ét).
+A dashboardot ez nem érinti. Az éles átállás és a névszerverváltás visszaállása a
+`Kazemester/perioddesign` repó `deploy/period-hu-dns.md` fájljának 6. szakaszában van.
 
 ## 5. Nyitott kérdések (a céges oldal session-je töltse ki)
 - [x] Milyen technológiában készül az oldal (statikus / Node / WordPress)? Hol a repója?
@@ -138,15 +157,22 @@ A dashboardot ez nem érinti.
   ág: `claude/period-hu-react-migration-pipkq3`. Telepítési leírás: `deploy/README.md` abban a repóban.
 - [ ] Van-e kapcsolati űrlap, és hova menjenek a levelek?
   → Az oldalon van űrlap, de **még nem küld semmit** (nincs háttérszolgáltatás, nincs valós e-mail cím). Nyitott.
-- [ ] `www` → gyökér átirányítás, vagy fordítva?
+- [ ] `www` → gyökér átirányítás, vagy fordítva (a `period.hu`-n)?
   → Nyitott. Javaslat: Redirect Rule, `www` → gyökér (301).
 - [ ] Kell-e analitika (pl. Cloudflare Web Analytics: süti nélküli, ingyenes)?
   → Nyitott. A mostani telepítésben nincs analitika.
-- [ ] Melyik domainre kerül az éles céges oldal? A fenti terv a `tinyaiapp.com` gyökeret jelöli ki, a Period Design
-  valódi címe viszont a `period.hu` (jelenleg Wix). Kell canonical-/átirányítás-terv, mielőtt a keresők két címet látnak.
+- [x] Melyik domainre kerül az éles céges oldal?
+  → **`period.hu`** (nem a `tinyaiapp.com`). A DNS most a Wixnél van, a levelezés a Sigmanetnél, a regisztrátor a
+  silicium.eu. Terv, rekordlista és visszaállás: `Kazemester/perioddesign` → `deploy/period-hu-dns.md`. Még nincs végrehajtva.
+- [ ] Külön tunnel legyen a céges oldalnak (javaslat), vagy maradjon a közös a dashboarddal? (4. szakasz, Elv.)
+- [ ] Mi legyen a `tinyaiapp.com` gyökerével és a `www`-val? Jelenleg GoDaddy Airo mintaoldal; kikapcsolás, átirányítás
+  a `dash.`-ra, vagy marad?
+- [ ] A `period.hu` éles átállása előtt az SEO-előfeltételek (canonical, `sitemap.xml`, `robots.txt`, 301 a régi Wix
+  címekről, oldalankénti cím és leírás, 404-es oldal, képoptimalizálás) teljesülnek-e. Lista: `period-hu-dns.md` 5. szakasz.
 
 ## 6. Napló
 Formátum: `ÉÉÉÉ-HH-NN — ki (session) — mit`
 
 - 2026-12-14 — dashboard session — Megírtam ezt a jegyzetet. A céges oldal még nincs fent; a tinyaiapp.com a GoDaddy mintaoldalát mutatja.
 - 2026-12-14 — céges weboldal session (perioddesign) — Típus: **statikus** (Vite + React build → nginx). Elkészült a telepítőcsomag a `Kazemester/perioddesign` repóban (ág: `claude/period-hu-react-migration-pipkq3`, commit `95331e5`): `Dockerfile`, `docker-compose.yml` (alias `company-web`, hálózat `dashboard_default`), `deploy/nginx.conf`, `deploy/README.md`. Helyben tesztelve (x86_64, a `dashboard_default` hálózatot szimulálva): a 3. lépés ellenőrzése `200 OK`, SPA-útvonalak, cache és fejlécek rendben. **A VM-en, a Cloudflare-en és a GoDaddy-n nem módosítottam semmit**, a dashboardot sem. Még nincs `~/website`, nincs tunnel-útvonal, a DNS rekordok érintetlenek, a tinyaiapp.com továbbra is a mintaoldalt mutatja. ARM64-en még nem próbáltam. Hátralévő lépések a VM-en, Cloudflare-en és GoDaddy-n: `deploy/README.md`. Az 5. szakaszban frissítettem a nyitott kérdéseket.
+- 2026-12-14 — céges weboldal session (perioddesign) — **Javítottam ezt a jegyzetet**, mert a céges oldal éles címe nem a `tinyaiapp.com`, hanem a **`period.hu`** (DNS a Wixnél, levelezés a Sigmanetnél, regisztrátor a silicium.eu, nincs DNSSEC). Módosult: a 3. szakasz (a `tinyaiapp.com` gyökérre már nem a céges oldal jön; `period.hu` bekezdés), a 4. szakasz Elv (a közös tunnel hátránya, a külön tunnel mint javaslat, Access a próba-aldomainre), a Lépések 4–7. pontja (próba-aldomain → `period.hu` DNS a Cloudflare-hez → éles átállás → ellenőrzés), a Visszaállás és az 5. szakasz. A részletes terv a `Kazemester/perioddesign` repó `deploy/period-hu-dns.md` fájljában van (commit `933e15e`). **A VM-en, a Cloudflare-en, a Wixen, a silicium.eu-n és a GoDaddy-n nem módosítottam semmit.**
