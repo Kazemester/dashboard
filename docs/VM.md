@@ -68,13 +68,13 @@ Ezek törölnék a dashboard adatbázisát.
 ### Elv
 - Külön repó és külön mappa a VM-en (`~/website`), saját `docker-compose.yml`-lel.
   **Ne a dashboard compose-ába kerüljön**, hogy egymástól függetlenül lehessen frissíteni és leállítani.
-- **Jelenleg** (a perioddesign repóban lévő csomag): a weboldal konténere **rácsatlakozik a `dashboard_default` hálózatra**,
-  így a már futó `cloudflared` eléri név szerint, és **nincs nyitott port**.
-  Hátránya, hogy a céges oldal a dashboard tunnelétől függ (ha a dashboard stack leáll, az oldal is elérhetetlen),
-  és a konténer a dashboard `db`-jével közös hálózaton van.
-- **Javaslat, még nincs bevezetve:** külön tunnel a céges oldalnak (saját `cloudflared` szolgáltatás a `~/website`
-  compose-ában, a token a `~/website/.env`-ben). Ekkor a két rendszernek nincs közös hálózata és életciklusa,
-  és a `dashboard_default` hálózatra nincs szükség. Döntés: nyitott (5. szakasz).
+- **Döntés (2026-12-14): külön tunnel a céges oldalnak.** Saját `cloudflared` szolgáltatás a `~/website`
+  compose-ában, a token a `~/website/.env`-ben (nem repóba). A két rendszernek nincs közös hálózata, tunnelje és
+  életciklusa, a `dashboard_default` hálózatra nincs szükség. Oka: a tinyaiapp leállhat vagy másik VM-re költözhet,
+  az oldalnak ettől függetlenül kell működnie, és másik VM-re is átvihetőnek kell lennie.
+- **Jelenleg a perioddesign repóban lévő csomag még az átmeneti, statikus változat**, amely a `dashboard_default`
+  hálózatra csatlakozik. Ez az új alkalmazás elkészültekor lecserélődik (Next.js, saját PostgreSQL, saját tunnel).
+  A terv: `Kazemester/perioddesign` → `docs/TERVEZET.md`. A VM-en a céges oldal **még nem fut**.
 - Az **éles oldal elé** (`period.hu`) **nem kell Access**, a **próba-aldomain elé viszont igen**. Ellenőrizni kell,
   hogy az Access alkalmazások csak a `dash.` és a próba-aldomainre szólnak, wildcard szabály nélkül.
 
@@ -164,7 +164,8 @@ A dashboardot ez nem érinti. Az éles átállás és a névszerverváltás viss
 - [x] Melyik domainre kerül az éles céges oldal?
   → **`period.hu`** (nem a `tinyaiapp.com`). A DNS most a Wixnél van, a levelezés a Sigmanetnél, a regisztrátor a
   silicium.eu. Terv, rekordlista és visszaállás: `Kazemester/perioddesign` → `deploy/period-hu-dns.md`. Még nincs végrehajtva.
-- [ ] Külön tunnel legyen a céges oldalnak (javaslat), vagy maradjon a közös a dashboarddal? (4. szakasz, Elv.)
+- [x] Külön tunnel legyen a céges oldalnak, vagy maradjon a közös a dashboarddal?
+  → **Külön tunnel** (döntés: 2026-12-14, lásd 4. szakasz, Elv).
 - [ ] Mi legyen a `tinyaiapp.com` gyökerével és a `www`-val? Jelenleg GoDaddy Airo mintaoldal; kikapcsolás, átirányítás
   a `dash.`-ra, vagy marad?
 - [ ] A `period.hu` éles átállása előtt az SEO-előfeltételek (canonical, `sitemap.xml`, `robots.txt`, 301 a régi Wix
@@ -176,3 +177,4 @@ Formátum: `ÉÉÉÉ-HH-NN — ki (session) — mit`
 - 2026-12-14 — dashboard session — Megírtam ezt a jegyzetet. A céges oldal még nincs fent; a tinyaiapp.com a GoDaddy mintaoldalát mutatja.
 - 2026-12-14 — céges weboldal session (perioddesign) — Típus: **statikus** (Vite + React build → nginx). Elkészült a telepítőcsomag a `Kazemester/perioddesign` repóban (ág: `claude/period-hu-react-migration-pipkq3`, commit `95331e5`): `Dockerfile`, `docker-compose.yml` (alias `company-web`, hálózat `dashboard_default`), `deploy/nginx.conf`, `deploy/README.md`. Helyben tesztelve (x86_64, a `dashboard_default` hálózatot szimulálva): a 3. lépés ellenőrzése `200 OK`, SPA-útvonalak, cache és fejlécek rendben. **A VM-en, a Cloudflare-en és a GoDaddy-n nem módosítottam semmit**, a dashboardot sem. Még nincs `~/website`, nincs tunnel-útvonal, a DNS rekordok érintetlenek, a tinyaiapp.com továbbra is a mintaoldalt mutatja. ARM64-en még nem próbáltam. Hátralévő lépések a VM-en, Cloudflare-en és GoDaddy-n: `deploy/README.md`. Az 5. szakaszban frissítettem a nyitott kérdéseket.
 - 2026-12-14 — céges weboldal session (perioddesign) — **Javítottam ezt a jegyzetet**, mert a céges oldal éles címe nem a `tinyaiapp.com`, hanem a **`period.hu`** (DNS a Wixnél, levelezés a Sigmanetnél, regisztrátor a silicium.eu, nincs DNSSEC). Módosult: a 3. szakasz (a `tinyaiapp.com` gyökérre már nem a céges oldal jön; `period.hu` bekezdés), a 4. szakasz Elv (a közös tunnel hátránya, a külön tunnel mint javaslat, Access a próba-aldomainre), a Lépések 4–7. pontja (próba-aldomain → `period.hu` DNS a Cloudflare-hez → éles átállás → ellenőrzés), a Visszaállás és az 5. szakasz. A részletes terv a `Kazemester/perioddesign` repó `deploy/period-hu-dns.md` fájljában van (commit `933e15e`). **A VM-en, a Cloudflare-en, a Wixen, a silicium.eu-n és a GoDaddy-n nem módosítottam semmit.**
+- 2026-12-14 — céges weboldal session (perioddesign) — **Terv módosult, a VM-en nem változott semmi.** A tulajdonos döntött: a céges oldal önálló stack **saját tunnellel**, közös hálózat nélkül a dashboarddal (a tinyaiapp leállhat vagy költözhet). Az oldal típusa a statikus helyett **Node app** lesz (Next.js SSR, saját PostgreSQL az analitikához és az adminhoz), a statikus csomag csak átmeneti. Várható erőforrás: a `web` ~100–300 MB (lásd a típustáblát), plusz egy saját PostgreSQL-konténer. Frissítettem a 4. szakasz Elv részét és az 5. szakasz külön tunnel kérdését. Részletes terv: `Kazemester/perioddesign` → `docs/TERVEZET.md` (commit `3486030` a perioddesign `claude/period-hu-react-migration-pipkq3` ágán).
